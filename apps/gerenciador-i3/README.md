@@ -27,7 +27,7 @@ Os espaçamentos (*gaps*) exigem i3 4.22 ou mais novo. A instalação completa c
 
 Um arquivo só, com Python e GTK embutidos. Precisa de sistema x86_64 com glibc 2.35 ou mais novo (Ubuntu 22.04, Debian 12, Linux Mint 21 ou posteriores).
 
-1. Baixe o [Gerenciador-do-i3-x86_64.AppImage](https://github.com/lucskydev/Linux/releases/latest/download/Gerenciador-do-i3-x86_64.AppImage).
+1. Baixe o [Gerenciador-do-i3-x86_64.AppImage](https://github.com/lucskydev/Linux/raw/appimage/Gerenciador-do-i3-x86_64.AppImage).
 2. Dê permissão e abra, com o seu usuário (**sem** `sudo`):
 
 ```bash
