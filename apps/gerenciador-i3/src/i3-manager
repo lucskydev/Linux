@@ -2146,6 +2146,52 @@ def logout_command():
 #  Widgets auxiliares
 # --------------------------------------------------------------------------
 
+# menu lateral: (grupo, páginas)
+NAV_GROUPS = (
+    ("Início", ("summary", "install")),
+    ("Aparência", ("appearance", "polybar", "rofi")),
+    ("Comportamento", ("behavior", "binds", "rules", "autostart", "power")),
+    ("Sistema", ("apps", "print", "maint")),
+    ("Configuração", ("profiles", "advanced")),
+)
+
+APP_NAMES = {
+    "build-essential": "Compiladores C/C++", "base-devel": "Ferramentas de compilação", "git": "Git",
+    "curl": "cURL (downloads no terminal)", "python3-venv": "Ambientes virtuais Python", "python3": "Python 3",
+    "python3-pip": "pip (pacotes Python)", "nodejs": "Node.js", "npm": "npm (pacotes Node.js)",
+    "geany": "Geany (editor de código)", "firefox-esr": "Firefox", "firefox": "Firefox", "chromium": "Chromium",
+    "thunderbird": "Thunderbird (e-mail)", "transmission-gtk": "Transmission (torrents)",
+    "libreoffice": "LibreOffice", "libreoffice-l10n-pt-br": "LibreOffice em português",
+    "libreoffice-i18n-pt-BR": "LibreOffice em português", "evince": "Evince (leitor de PDF)",
+    "ffmpeg": "FFmpeg (conversor de mídia)", "gstreamer1.0-libav": "Codecs FFmpeg para players",
+    "gst-libav": "Codecs FFmpeg para players", "gstreamer1.0-plugins-good": "Codecs comuns",
+    "gst-plugins-good1": "Codecs comuns", "gstreamer1.0-plugins-bad": "Codecs adicionais",
+    "gst-plugins-bad1": "Codecs adicionais", "gstreamer1.0-plugins-ugly": "Codecs com restrições de licença",
+    "gst-plugins-ugly1": "Codecs com restrições de licença", "vlc": "VLC (vídeo e música)",
+    "mpv": "mpv (player leve)", "gimp": "GIMP (edição de imagens)", "inkscape": "Inkscape (vetores)",
+    "blender": "Blender (3D)", "freecad": "FreeCAD (CAD)", "file-roller": "Compactador de arquivos",
+    "unzip": "Descompactar ZIP", "p7zip-full": "Suporte a 7-Zip", "p7zip": "Suporte a 7-Zip",
+    "gparted": "GParted (partições)", "htop": "htop (monitor de processos)", "gnome-disk-utility": "Discos",
+    "timeshift": "Timeshift (pontos de restauração)", "ristretto": "Ristretto (visualizador de imagens)",
+    "cups": "CUPS (serviço de impressão)", "cups-filters": "Filtros do CUPS",
+    "system-config-printer": "Configuração de impressoras", "printer-driver-all": "Drivers de impressora",
+    "simple-scan": "Digitalizador", "sane-airscan": "Scanners de rede", "avahi-daemon": "Descoberta na rede",
+    "avahi": "Descoberta na rede",
+}
+
+
+def command_missing(cmd):
+    """Nome do programa de um comando de autostart que não está instalado, ou ''."""
+    try:
+        words = shlex.split(cmd)
+    except ValueError:
+        return ""
+    if not words or words[0].startswith("$") or words[0] in ("sh", "bash", "exec"):
+        return ""
+    exe = os.path.expanduser(words[0])
+    return "" if shutil.which(exe) else os.path.basename(exe)
+
+
 class Page(Gtk.ScrolledWindow):
     def __init__(self):
         super().__init__(hscrollbar_policy=Gtk.PolicyType.NEVER)
@@ -2494,7 +2540,9 @@ class ModuleZone(Gtk.Box):
         sw = Gtk.ScrolledWindow(shadow_type=Gtk.ShadowType.IN)
         sw.set_min_content_height(170)
         sw.add(self.view)
-        bar = Gtk.Box(spacing=4)
+        bar = Gtk.Box()
+        bar.get_style_context().add_class("linked")
+        bar.get_style_context().add_class("compact")
         for label, tip, cb in (("＋ ▾", "Adicionar um item", self.on_add), ("−", "Remover o item selecionado", self.on_remove),
                                ("↑", "Subir", self.on_up), ("↓", "Descer", self.on_down),
                                ("⇄ ▾", "Mover para outra parte da barra", self.on_move)):
@@ -2596,6 +2644,7 @@ class Manager(Gtk.Window):
         self._info_timer = None
         self.first_run_msg = None
         self.external_change = False
+        self.applied = None
 
         self.m = self.initial_model()
         pl = self.m["polybar"]
@@ -2633,12 +2682,20 @@ class Manager(Gtk.Window):
         self.infobar.set_revealed(False)
         self.infobar.set_no_show_all(False)
         outer.pack_start(self.infobar, False, False, 0)
+        self.pending = Gtk.Revealer()
+        pend = Gtk.Label(label="● Há alterações ainda não aplicadas. Clique em Aplicar (Ctrl+S).", margin=6)
+        pend.get_style_context().add_class("pending")
+        self.pending.add(pend)
+        outer.pack_start(self.pending, False, False, 0)
 
         body = Gtk.Box()
         outer.pack_start(body, True, True, 0)
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
-        side = Gtk.StackSidebar(stack=self.stack)
-        side.set_size_request(190, -1)
+        self.nav = Gtk.ListBox()
+        self.nav.get_style_context().add_class("sidebar")
+        side = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        side.add(self.nav)
+        side.set_size_request(170, -1)
         body.pack_start(side, False, False, 0)
         body.pack_start(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL), False, False, 0)
         body.pack_start(self.stack, True, True, 0)
@@ -2659,11 +2716,16 @@ class Manager(Gtk.Window):
         self.add_page("profiles", "Perfis e backups", self.build_profiles())
         self.add_page("advanced", "Avançado", self.build_advanced())
         self.stack.connect("notify::visible-child", self.on_page_changed)
+        self.build_nav()
+        self.wrap_long_labels(self.stack)
 
         self.refresh_all()
         self.profiles_refresh()
         self.rebuild_summary()
         self.connect("delete-event", self.on_close)
+        if self.applied is None:
+            self.applied = self.snapshot()
+        GLib.timeout_add(700, self.update_pending)
         self.show_all()
         self.infobar.set_revealed(False)
         GLib.idle_add(self.startup_checks)
@@ -2675,6 +2737,7 @@ class Manager(Gtk.Window):
             try:
                 d = json.loads(STATE_FILE.read_text(encoding="utf-8"))
                 self.last_hash = d.get("hash")
+                self.applied = d.get("applied")
                 m = model_from_json(d.get("model", {}))
                 if "modules" not in d.get("model", {}).get("polybar", {}):
                     imp = import_polybar()
@@ -2704,7 +2767,7 @@ class Manager(Gtk.Window):
     def save_state(self):
         try:
             DATA_DIR.mkdir(parents=True, exist_ok=True)
-            write_atomic(STATE_FILE, json.dumps({"hash": self.last_hash, "model": self.m},
+            write_atomic(STATE_FILE, json.dumps({"hash": self.last_hash, "model": self.m, "applied": self.applied},
                                                 ensure_ascii=False, indent=1))
         except OSError:
             pass
@@ -2756,7 +2819,10 @@ class Manager(Gtk.Window):
             css.load_from_data(b""".keycap { border: 1px solid alpha(@theme_fg_color, 0.35);
                 border-radius: 6px; padding: 1px 8px; font-weight: 600;
                 background-color: alpha(@theme_fg_color, 0.08); }
-                .section-title { font-size: 112%; font-weight: 700; }""")
+                .section-title { font-size: 112%; font-weight: 700; }
+                .nav-group { font-size: 80%; font-weight: 700; opacity: 0.55; }
+                .pending { font-weight: 600; color: #c64600; }
+                .compact button { padding: 2px 5px; min-width: 0; }""")
             Gtk.StyleContext.add_provider_for_screen(
                 Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         except GLib.Error:
@@ -2792,10 +2858,66 @@ class Manager(Gtk.Window):
             seen[(pre, ser)] = kind
         return None
 
+    def snapshot(self):
+        """Resumo do que o botão Aplicar gravaria, para avisar sobre alterações pendentes."""
+        self.collect()
+        d = json.loads(json.dumps(self.m))
+        d.pop("system", None)
+        d.pop("apps_off", None)
+        d["polybar"].pop("apps_added", None)
+        if not d["polybar"]["manage"]:
+            d["polybar"] = {"manage": False}
+        if not (d["rofi"]["manage"] or d["power"]["manage"]):
+            d["rofi"] = {"manage": False}
+        elif not d["rofi"]["manage"]:
+            d["rofi"] = {k: d["rofi"][k] for k in ("manage", "show", "confirm")}
+        if not d["power"]["manage"]:
+            d["power"] = {"manage": False}
+        return json.dumps(d, sort_keys=True)
+
+    def update_pending(self):
+        if not self.loading:
+            self.pending.set_reveal_child(self.snapshot() != self.applied)
+        return True
+
     # ---------------- helpers de UI ----------------
 
     def add_page(self, name, title, widget):
         self.stack.add_titled(widget, name, title)
+
+    def build_nav(self):
+        self.nav_rows = {}
+        for group, names in NAV_GROUPS:
+            head = Gtk.ListBoxRow(selectable=False, activatable=False)
+            lbl = Gtk.Label(label=group.upper(), xalign=0, margin_start=10, margin_top=10, margin_bottom=2)
+            lbl.get_style_context().add_class("nav-group")
+            head.add(lbl)
+            self.nav.add(head)
+            for name in names:
+                title = self.stack.child_get_property(self.stack.get_child_by_name(name), "title")
+                row = Gtk.ListBoxRow()
+                row.page = name
+                row.add(Gtk.Label(label=title, xalign=0, margin_start=14, margin_end=4, margin_top=5, margin_bottom=5))
+                self.nav.add(row)
+                self.nav_rows[name] = row
+        self.nav.connect("row-selected",
+                         lambda _l, r: r is not None and self.stack.set_visible_child_name(r.page))
+        self.stack.connect("notify::visible-child", lambda *_: self.sync_nav())
+
+    def sync_nav(self):
+        row = self.nav_rows.get(self.stack.get_visible_child_name())
+        if row is not None and self.nav.get_selected_row() is not row:
+            self.nav.select_row(row)
+
+    def wrap_long_labels(self, widget):
+        """Quebra textos longos para a janela caber em telas estreitas."""
+        if isinstance(widget, Gtk.Label):
+            if len(widget.get_text()) > 45 and widget.get_ellipsize() == Pango.EllipsizeMode.NONE:
+                widget.set_line_wrap(True)
+                widget.set_max_width_chars(40)
+                widget.set_xalign(0)
+        elif isinstance(widget, Gtk.Container):
+            widget.forall(lambda w, *_: self.wrap_long_labels(w), None)
 
     def notify(self, text, kind=Gtk.MessageType.INFO, timeout=8):
         self.infobar.set_message_type(kind)
@@ -3152,7 +3274,8 @@ class Manager(Gtk.Window):
             (bool, bool, bool, str),
             [("Ativo", 0, "toggle", False),
              ("Execução", lambda r: "A cada reload" if r[1] else "Só no login", "text", False, 130),
-             ("Comando", 3, "text", True)],
+             ("Comando", 3, "text", True),
+             ("Situação", lambda r: "não instalado" if command_missing(r[3]) else "", "text", False, 110)],
             self.edit_autostart, reorder=True)
         box.pack_start(self.auto, True, True, 0)
         self.refreshers.append(lambda: self.auto.set_rows(
@@ -3656,7 +3779,7 @@ class Manager(Gtk.Window):
         top = Gtk.Box(spacing=10)
         top.pack_start(Gtk.Label(label="Gerenciar a polybar por este app"), False, False, 0)
         top.pack_start(self.w_switch(("polybar", "manage")), False, False, 0)
-        for label, cb in (("Aplicar só a barra", self.on_apply_bar), ("Ver config.ini gerado", self.on_view_polycfg),
+        for label, cb in (("Ver config.ini gerado", self.on_view_polycfg),
                           ("Ler a polybar atual", self.on_read_polybar)):
             b = Gtk.Button(label=label)
             b.connect("clicked", cb)
@@ -3739,7 +3862,7 @@ class Manager(Gtk.Window):
         p.intro("Escolha quais itens aparecem em cada parte da barra e a ordem deles. O último item da "
                 "direita fica na ponta direita da barra.")
         p.section("Itens da barra")
-        row = Gtk.Box(spacing=12, homogeneous=True, margin_start=12)
+        row = Gtk.Box(spacing=8, homogeneous=True)
         self.zone_widgets = {}
         for z, title in (("left", "Esquerda"), ("center", "Centro"), ("right", "Direita")):
             zw = ModuleZone(self, z, title)
@@ -3937,20 +4060,6 @@ class Manager(Gtk.Window):
         self.poly_tip.set_text(tip)
         self.poly_screen.show_all()
 
-    def on_apply_bar(self, *_):
-        self.collect()
-        try:
-            changed, warns = apply_polybar(self.m["polybar"], self.picom_in_autostart(), self.poly_ver())
-        except OSError as e:
-            self.message("Não consegui gravar a polybar", str(e))
-            return
-        if process_running("polybar") or i3_running():
-            restart_polybar()
-        msg = "Polybar gravada e reiniciada." if changed else "A polybar já estava igual; reiniciada."
-        if warns:
-            msg += " Avisos: " + "; ".join(warns) + "."
-        self.notify(msg, Gtk.MessageType.WARNING if warns else Gtk.MessageType.INFO)
-
     def on_view_polycfg(self, *_):
         self.collect()
         cfg, launch, warns = generate_polybar(self.m["polybar"], self.picom_in_autostart(), self.poly_ver())
@@ -4068,7 +4177,7 @@ class Manager(Gtk.Window):
         cell = Gtk.CellRendererToggle()
         cell.connect("toggled", self.on_pkg_toggled)
         self.pkg_view.append_column(Gtk.TreeViewColumn("", cell, active=0))
-        for title, idx, expand, minw in (("Item", 2, False, 300), ("Estado", 3, False, 150), ("O que faz", 4, True, 200)):
+        for title, idx, expand, minw in (("Item", 2, False, 240), ("Estado", 3, False, 120), ("O que faz", 4, True, 140)):
             r = Gtk.CellRendererText(ellipsize=Pango.EllipsizeMode.END)
             col = Gtk.TreeViewColumn(title, r, markup=idx) if idx != 4 else Gtk.TreeViewColumn(title, r, text=idx)
             col.set_resizable(True)
@@ -4604,13 +4713,14 @@ class Manager(Gtk.Window):
         self.refreshers.append(lambda: fb.set_font(self.m["system"]["font"]))
         p.row("Fonte dos aplicativos", fb)
         p.row("Apps Qt seguem o tema GTK", self.w_switch(("system", "qt")), "grava um bloco em ~/.xsessionrc, só para a sessão i3")
-        bar = Gtk.Box(spacing=8, margin_top=12)
+        bar = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=4, column_spacing=6,
+                          row_spacing=6, margin_top=12)
         for label, cb_ in (("Aplicar tema agora", self.on_theme_apply), ("Alternar claro/escuro", self.on_theme_toggle),
                            ("Usar o tema atual do meu desktop", self.on_theme_from_desktop),
                            ("Reler temas instalados", self.on_theme_rescan)):
             b = Gtk.Button(label=label)
             b.connect("clicked", cb_)
-            bar.pack_start(b, False, False, 0)
+            bar.add(b)
         p.box.pack_start(bar, False, False, 0)
         note = Gtk.Label(xalign=0, wrap=True, margin_top=8, label=(
             "O tema vale para os apps abertos depois da mudança. Para ele existir no i3, o programa xsettingsd precisa "
@@ -4689,12 +4799,8 @@ class Manager(Gtk.Window):
     def build_rofi(self):
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=16)
         top = Gtk.Box(spacing=10)
-        top.pack_start(Gtk.Label(label="Gerenciar o tema do rofi e o menu de energia por este app"), False, False, 0)
+        top.pack_start(Gtk.Label(label="Gerenciar o tema do rofi por este app"), False, False, 0)
         top.pack_start(self.w_switch(("rofi", "manage")), False, False, 0)
-        for label, cb in (("Testar o menu de energia", self.on_rofi_test), ("Aplicar só o rofi", self.on_apply_rofi)):
-            b = Gtk.Button(label=label)
-            b.connect("clicked", cb)
-            top.pack_end(b, False, False, 0)
         outer.pack_start(top, False, False, 0)
         note = Gtk.Label(xalign=0, wrap=True, label=(
             "Ligado, o app grava ~/.config/rofi/config.rasi e ~/.config/i3/powermenu.sh a cada Aplicar (guardando backup "
@@ -4724,10 +4830,7 @@ class Manager(Gtk.Window):
         scr.pack_start(self.rofi_win, True, False, 0)
         outer.pack_start(scr, False, False, 0)
 
-        nb = Gtk.Notebook()
-        nb.append_page(self.rofi_tab_theme(), Gtk.Label(label="Tema"))
-        nb.append_page(self.rofi_tab_power(), Gtk.Label(label="Menu de energia"))
-        outer.pack_start(nb, True, True, 0)
+        outer.pack_start(self.rofi_tab_theme(), True, True, 0)
         self.refreshers.append(self.update_rofi_preview)
         return outer
 
@@ -4770,11 +4873,9 @@ class Manager(Gtk.Window):
         p.row("Fonte", fb)
         return p
 
-    def rofi_tab_power(self):
-        p = Page()
-        p.intro("Escolha quais opções aparecem no menu de energia (Super+Shift+E) e em quais delas o rofi pede "
-                "confirmação antes de executar.")
-        g = Gtk.Grid(column_spacing=24, row_spacing=10, margin_start=12, margin_top=8)
+    def power_menu_section(self, p):
+        p.section("Menu de energia (Super+Shift+E)")
+        g = Gtk.Grid(column_spacing=24, row_spacing=10, margin_start=12)
         g.attach(Gtk.Label(label="Opção", xalign=0), 0, 0, 1, 1)
         g.attach(Gtk.Label(label="Mostrar no menu"), 1, 0, 1, 1)
         g.attach(Gtk.Label(label="Pedir confirmação"), 2, 0, 1, 1)
@@ -4785,12 +4886,14 @@ class Manager(Gtk.Window):
                 sw.set_halign(Gtk.Align.CENTER)
                 g.attach(sw, col, i, 1, 1)
         p.box.pack_start(g, False, False, 0)
-        note = Gtk.Label(xalign=0, wrap=True, margin_top=12, label=(
-            "Dica: confirmação evita desligar o computador sem querer, mas deixa o menu mais lento. "
+        note = Gtk.Label(xalign=0, wrap=True, label=(
+            "O menu é gravado quando a energia ou o tema do rofi são gerenciados por este app. "
             "Bloquear e suspender costumam dispensar confirmação."))
         note.get_style_context().add_class("dim-label")
         p.box.pack_start(note, False, False, 0)
-        return p
+        b = Gtk.Button(label="Testar o menu de energia", halign=Gtk.Align.START)
+        b.connect("clicked", self.on_rofi_test)
+        p.box.pack_start(b, False, False, 0)
 
     def on_rofi_preset(self, pid):
         self.collect()
@@ -4877,8 +4980,7 @@ class Manager(Gtk.Window):
         top = Gtk.Box(spacing=10)
         top.pack_start(Gtk.Label(label="Gerenciar a energia por este app"), False, False, 0)
         top.pack_start(self.w_switch(("power", "manage")), False, False, 0)
-        for label, cb in (("Testar a suspensão agora", self.on_power_test), ("Diagnosticar a suspensão", self.on_power_diag),
-                          ("Aplicar só a energia", self.on_apply_power)):
+        for label, cb in (("Testar a suspensão agora", self.on_power_test), ("Diagnosticar a suspensão", self.on_power_diag)):
             b = Gtk.Button(label=label)
             b.connect("clicked", cb)
             top.pack_end(b, False, False, 0)
@@ -4899,6 +5001,7 @@ class Manager(Gtk.Window):
         p.row("Não suspender na tomada", self.w_switch(("power", "block_on_ac")), "só suspende por inatividade na bateria")
         p.row("Não suspender com áudio tocando", self.w_switch(("power", "block_on_audio")),
               "evita dormir durante música ou vídeo")
+        self.power_menu_section(p)
         p.section("Requisitos")
         self.power_req = Gtk.Label(xalign=0, wrap=True, margin_start=12)
         p.box.pack_start(self.power_req, False, False, 0)
@@ -4945,21 +5048,6 @@ class Manager(Gtk.Window):
         subprocess.Popen([str(CONFIG_HOME / "i3" / "idle.sh")], start_new_session=True,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return True
-
-    def on_apply_power(self, *_):
-        self.collect()
-        try:
-            changed = self.write_power()
-            restarted = self.restart_idle()
-        except OSError as e:
-            self.message("Não consegui gravar os arquivos de energia", str(e))
-            return
-        msg = "Energia gravada" if changed else "A energia já estava igual ao que está no app"
-        msg += ("; os novos tempos já estão valendo." if restarted else
-                ". Os tempos valem a partir da próxima sessão no i3 (ou ao aplicar dentro do i3).")
-        if not self.m["power"]["manage"]:
-            msg += " Ligue “Gerenciar a energia por este app” e use Aplicar para que o idle.sh seja iniciado com o i3."
-        self.notify(msg)
 
     def on_power_diag(self, *_):
         text = suspend_diagnostics()
@@ -5166,7 +5254,8 @@ class Manager(Gtk.Window):
             p.section(title)
             flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=4)
             for name in (xbps if self._xb() else apt).split():
-                c = Gtk.CheckButton(label=name.split("|")[0])
+                pkg = name.split("|")[0]
+                c = Gtk.CheckButton(label=APP_NAMES.get(pkg, pkg), tooltip_text="Pacote: " + pkg)
                 self.cat_checks.append((c, name))
                 flow.add(c)
             p.box.pack_start(flow, False, False, 0)
@@ -5344,16 +5433,32 @@ class Manager(Gtk.Window):
                       ("Detectar na rede/USB", lambda: self.maint_run("Detectar", "lpinfo -v; lpstat -e", None)),
                       ("Cancelar trabalhos", lambda: self.maint_run("Cancelar meus trabalhos", "cancel -a && echo Fila limpa.", False)))
         row = Gtk.Box(spacing=6)
-        name = Gtk.Entry(placeholder_text="Nome da impressora")
+        name = Gtk.ComboBoxText()
+        name.set_size_request(300, -1)
+        row.pack_start(Gtk.Label(label="Impressora"), False, False, 0)
         row.pack_start(name, False, False, 0)
+
+        def reload_printers(*_):
+            name.remove_all()
+            found = self._lines(["lpstat", "-e"])
+            for n in found:
+                name.append_text(n)
+            if found:
+                name.set_active(0)
+            name.set_tooltip_text(None if found else "Nenhuma impressora encontrada")
+        again = Gtk.Button(label="Atualizar lista")
+        again.connect("clicked", reload_printers)
+        row.pack_start(again, False, False, 0)
+        reload_printers()
+        p.connect("map", reload_printers)
         p.box.pack_start(row, False, False, 0)
 
         def on_name(title, cmd):
-            n = name.get_text().strip()
+            n = name.get_active_text() or ""
             if re.fullmatch(r"[\w.-]+", n):
                 self.maint_run(title, cmd.format(n), False)
             else:
-                self.notify("Digite o nome como aparece em “Listar e ver fila”.")
+                self.notify("Escolha uma impressora na lista.")
         self._buttons(p.box, ("Definir como padrão", lambda: on_name("Impressora padrão", "lpoptions -d {} >/dev/null && echo Definida.")),
                       ("Página de teste", lambda: on_name("Página de teste", "lp -d {} /usr/share/cups/data/testprint")))
         return p
@@ -5639,6 +5744,7 @@ class Manager(Gtk.Window):
             self.message("Não consegui gravar o config do i3", str(e))
             return
         self.last_hash = sha(text)
+        applied = self.snapshot()
 
         poly_changed, poly_err = False, ""
         if self.m["polybar"]["manage"]:
@@ -5674,6 +5780,8 @@ class Manager(Gtk.Window):
         if poly_changed and not (reloaded and restarts_via_i3) and process_running("polybar"):
             restart_polybar()
 
+        self.applied = applied if not poly_err else self.applied
+        self.update_pending()
         self.save_state()
         self.profiles_refresh()
         self.rebuild_summary()

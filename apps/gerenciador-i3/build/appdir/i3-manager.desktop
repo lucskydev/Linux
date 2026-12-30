@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Gerenciador do i3
+GenericName=Configurador do i3wm
+Comment=Instale e configure o i3, a polybar, atalhos, temas e muito mais
+Exec=i3-manager
+Icon=i3-manager
+Terminal=false
+Categories=Settings;DesktopSettings;GTK;
+Keywords=i3;wm;config;atalhos;polybar;autostart;

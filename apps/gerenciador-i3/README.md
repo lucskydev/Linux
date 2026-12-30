@@ -23,7 +23,23 @@ Interface gráfica (GTK 3) para instalar, configurar e manter o [i3wm](https://i
 
 Os espaçamentos (*gaps*) exigem i3 4.22 ou mais novo. A instalação completa como root, com senha, e o uso com vários monitores ainda não foram testados.
 
-## Instalação
+## Jeito mais rápido: AppImage
+
+Um arquivo só, com Python e GTK embutidos. Precisa de sistema x86_64 com glibc 2.35 ou mais novo (Ubuntu 22.04, Debian 12, Linux Mint 21 ou posteriores).
+
+1. Baixe o [Gerenciador-do-i3-x86_64.AppImage](https://github.com/lucskydev/Linux/releases/latest/download/Gerenciador-do-i3-x86_64.AppImage).
+2. Dê permissão e abra, com o seu usuário (**sem** `sudo`):
+
+```bash
+chmod +x Gerenciador-do-i3-x86_64.AppImage
+./Gerenciador-do-i3-x86_64.AppImage
+```
+
+Se aparecer erro de FUSE, acrescente `--appimage-extract-and-run`.
+
+3. Siga a seção [Configure pela interface](#configure-pela-interface).
+
+## Instalação pelo código-fonte
 
 ### 1. Instale o necessário para abrir o gerenciador
 
@@ -50,7 +66,7 @@ cd Linux/apps/gerenciador-i3
 
 Rode com o seu usuário, **sem** `sudo`. A senha é pedida só quando necessária.
 
-### 3. Instale e configure o i3 pela interface
+## Configure pela interface
 
 1. Abra **Instalação do i3** → **1. Pacotes**.
 2. Confira os itens marcados e clique em **Ver comandos** se quiser saber o que será executado.
@@ -81,7 +97,11 @@ Ao executar pelo código-fonte, o comando `gerenciador-do-i3` e o atalho Super+S
 | Super+Shift+E | Menu de energia |
 | Super+Shift+C | Recarregar o i3 |
 
-Na interface, **Validar** só confere a configuração. **Aplicar** (Ctrl+S) grava e recarrega o i3.
+Na interface, **Validar** só confere a configuração. **Aplicar** (Ctrl+S) grava tudo e recarrega o i3. Um aviso no topo mostra quando há alterações ainda não aplicadas.
+
+A barra, o tema do rofi e a energia só são gravados quando a chave **Gerenciar … por este app** da aba correspondente está ligada.
+
+![Energia e menu de energia](imagens/energia.png)
 
 ## Calendário na barra
 
@@ -116,7 +136,6 @@ Depois abra o gerenciador, instale os itens novos e clique em **Aplicar**. Para 
 | `No module named 'gi'` | Instale os pacotes do passo 1 |
 | A barra não mudou | Ligue **Gerenciar a polybar por este app** e clique em **Aplicar** |
 | O calendário não abre | Instale **Calendário da barra** na aba de instalação |
-| A janela aparece cortada | Limitação conhecida em telas estreitas (menos de 1300 px) |
 | Quero voltar a um config anterior | **Perfis e backups** → selecione o backup → **Restaurar** → **Aplicar** |
 
 ## Testes
@@ -124,5 +143,20 @@ Depois abra o gerenciador, instale os itens novos e clique em **Aplicar**. Para 
 ```bash
 python3 tests/test_i3_manager.py
 ```
+
+## Montar o AppImage
+
+No Ubuntu ou derivado:
+
+```bash
+sudo apt install squashfs-tools libglib2.0-bin ubuntu-keyring
+python3 -I build/montar-appimage.py
+```
+
+O arquivo sai em `dist/`. Os pacotes embutidos e o código-fonte de cada um estão em [build/TERCEIROS.txt](build/TERCEIROS.txt).
+
+## Licença
+
+O código deste repositório usa a [MIT No Attribution](../../LICENSE): use, modifique e redistribua como quiser. As bibliotecas embutidas no AppImage mantêm as licenças próprias.
 
 Veja também o [manual de opções](MANUAL.md).
